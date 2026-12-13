@@ -127,6 +127,7 @@ function deleteChild(id) {
     localStorage.removeItem(PREFIX + 'archive_' + id);
     localStorage.removeItem(PREFIX + 'wf_mastered_' + id);
     localStorage.removeItem(PREFIX + 'plog_' + id);
+    localStorage.removeItem(PREFIX + 'sb_' + id);
   } catch(e) {}
 
   if (state.sessions && state.sessions[id]) {
@@ -149,6 +150,7 @@ const SUBJECTS = [
   { id: 'science', name: 'Science', icon: '🔬' },
   { id: 'gradeWords', name: 'Grade Words', icon: '🎓' },
   { id: 'writing',   name: 'Writing',    icon: '✍️' },
+  { id: 'spellingBee', name: 'Spelling Bee', icon: '🐝' },
   { id: 'wordStudy', name: 'Word Study', icon: '✏️' },
   { id: 'spelling',  name: 'Spelling',   icon: '🔤' },
   { id: 'newWords',  name: 'New Words',  icon: '📚' },
@@ -2400,6 +2402,10 @@ function showScreen(name) {
       document.getElementById('mathFactsScreen').classList.add('active');
       if (!(mathFacts && mathFacts.mp)) renderMathFactsSections(); // mp mode renders its own turns
       break;
+    case 'spellingBee':
+      document.getElementById('spellingBeeScreen').classList.add('active');
+      renderSpellingBeeModes();
+      break;
   }
 }
 
@@ -2680,6 +2686,19 @@ function renderSubjectScreen() {
         <div style="font-size:0.7rem;color:var(--text-dim);">Grade ${g}.${d}</div>
       `;
       btn.onclick = () => startQuiz('writing');
+      grid.appendChild(btn);
+      continue;
+    } else if (subj.id === 'spellingBee') {
+      const c = CHILDREN[state.activeChild];
+      if (!(c && c.spellingBee) || !window.SpellingBee) { continue; }
+      const st = sbStats(state.activeChild);
+      btn.innerHTML = `
+        <span class="subj-icon">${subj.icon}</span>
+        ${subj.name}
+        <div style="font-size:0.75rem;color:var(--text-dim);margin-top:4px;">Spelling flash cards</div>
+        <div style="font-size:0.7rem;color:var(--text-dim);">${st.left} to practise · ⭐ ${st.mastered} mastered</div>
+      `;
+      btn.onclick = () => startSpellingBee();
       grid.appendChild(btn);
       continue;
     } else if (subj.id === 'newWords') {
@@ -5068,6 +5087,213 @@ function exitMathFacts() {
   mathFacts = null;
   try { window.speechSynthesis.cancel(); } catch(e) {}
   if (wasMp) { state.multiplayerActive = false; showScreen('multiplayerSetup'); return; }
+  showScreen('subject');
+}
+
+// ═══════════════════════════════════════════
+//  SPELLING BEE (spellingBee.js)
+//  Flash cards over the Grade 2 word list. The module owns the words, the
+//  masks and the scheduling; this layer only draws cards and records ratings.
+// ═══════════════════════════════════════════
+
+let spellingBee = null;
+const SPELLBEE_COUNT = 15;
+
+function sbLoad(childId) {
+  try {
+    const d = JSON.parse(localStorage.getItem(PREFIX + 'sb_' + childId) || '{}');
+    return { ease: d.ease || {}, mastered: d.mastered || {} };
+  } catch(e) { return { ease: {}, mastered: {} }; }
+}
+
+function sbSave(childId, data) {
+  try { localStorage.setItem(PREFIX + 'sb_' + childId, JSON.stringify(data)); } catch(e) {}
+}
+
+function sbStats(childId) {
+  if (!window.SpellingBee) return { left: 0, mastered: 0, hard: 0 };
+  const d = sbLoad(childId);
+  const mastered = SpellingBee.WORDS.filter(w => d.mastered[w]).length;
+  const hard = SpellingBee.WORDS.filter(w => !d.mastered[w] && d.ease[w] && d.ease[w] <= 2).length;
+  return { left: SpellingBee.WORDS.length - mastered, mastered, hard };
+}
+
+function startSpellingBee() {
+  const childId = state.activeChild;
+  if (!childId) { showScreen('home'); return; }
+  if (!window.SpellingBee) { alert('Spelling Bee module failed to load.'); return; }
+  spellingBee = { childId, mode: null, queue: [], idx: 0, revealed: false };
+  showScreen('spellingBee');
+}
+
+function renderSpellingBeeModes() {
+  if (!spellingBee) return;
+  const c = CHILDREN[spellingBee.childId];
+  document.getElementById('spellingBeeWho').textContent = `${c.emoji} ${c.name}`;
+  document.getElementById('spellingBeePicker').style.display = 'block';
+  document.getElementById('spellingBeePlay').style.display = 'none';
+
+  const data = sbLoad(spellingBee.childId);
+  const wrap = document.getElementById('spellingBeeModeBtns');
+  wrap.innerHTML = '';
+  for (const m of SpellingBee.MODES) {
+    // Picture mode only offers words whose picture can only mean that word.
+    const pool = (m.id === 'picture' ? SpellingBee.wordsWithPictures() : SpellingBee.WORDS)
+      .filter(w => !data.mastered[w]);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn btn-primary';
+    b.style.cssText = 'padding:18px 14px;font-size:1.05rem;text-align:left;';
+    b.innerHTML = `${m.icon} ${m.name}
+      <div style="font-size:0.78rem;opacity:0.85;margin-top:4px;font-weight:400;">${m.desc}</div>
+      <div style="font-size:0.72rem;opacity:0.7;font-weight:400;">${pool.length} word${pool.length === 1 ? '' : 's'} ready</div>`;
+    if (pool.length === 0) { b.disabled = true; b.style.opacity = '0.5'; }
+    else b.addEventListener('click', () => startSpellingBeeMode(m.id));
+    wrap.appendChild(b);
+  }
+
+  const st = sbStats(spellingBee.childId);
+  document.getElementById('spellingBeeStats').textContent =
+    `${st.mastered} mastered · ${st.left} still in rotation${st.hard ? ` · ${st.hard} marked hard` : ''}`;
+  document.getElementById('spellingBeeResetBtn').style.display =
+    (st.mastered || st.hard) ? 'inline-block' : 'none';
+}
+
+function startSpellingBeeMode(mode) {
+  const data = sbLoad(spellingBee.childId);
+  spellingBee.mode = mode;
+  spellingBee.queue = SpellingBee.buildSession({
+    count: SPELLBEE_COUNT, mode, ease: data.ease, mastered: data.mastered
+  });
+  spellingBee.idx = 0;
+  document.getElementById('spellingBeePicker').style.display = 'none';
+  document.getElementById('spellingBeePlay').style.display = 'block';
+  renderSpellingBeeCard();
+}
+
+// Letter boxes; `solved` reveals the blanked-out letters in green.
+function sbLetterRow(card, solved) {
+  return `<div class="sb-letters">` + card.letters.map(L =>
+    `<span class="sb-letter${L.hidden ? (solved ? ' solved' : ' hidden') : ''}">${L.hidden && !solved ? '_' : L.ch}</span>`
+  ).join('') + `</div>`;
+}
+
+function renderSpellingBeeCard() {
+  const sb = spellingBee;
+  if (!sb) return;
+  if (sb.idx >= sb.queue.length) { finishSpellingBee(); return; }
+  const card = sb.queue[sb.idx];
+  sb.revealed = false;
+
+  const front = document.getElementById('spellingBeeFront');
+  if (card.mode === 'picture') front.innerHTML = `<div class="sb-pic">${card.picture}</div>`;
+  else if (card.mode === 'missing') front.innerHTML = sbLetterRow(card, false);
+  else front.innerHTML = `<div class="sb-word">${card.word}</div>`;
+
+  const trap = document.getElementById('spellingBeeTrap');
+  if (card.mode === 'missing' && card.trap) {
+    trap.textContent = '💡 ' + card.trap.label;
+    trap.style.display = 'block';
+  } else { trap.textContent = ''; trap.style.display = 'none'; }
+
+  document.getElementById('spellingBeeTapHint').textContent =
+    card.mode === 'word' ? '👆 Spell it out, then tap to check' : '👆 Tap to see the word';
+  document.getElementById('spellingBeeTapHint').style.display = 'block';
+  document.getElementById('spellingBeeJudge').style.display = 'none';
+  document.getElementById('spellingBeeProgress').textContent = `${sb.idx + 1} of ${sb.queue.length}`;
+  if (card.mode === 'word') speak(card.word);
+}
+
+function revealSpellingBee() {
+  const sb = spellingBee;
+  if (!sb || sb.revealed || sb.idx >= sb.queue.length) return;
+  const card = sb.queue[sb.idx];
+  sb.revealed = true;
+
+  const front = document.getElementById('spellingBeeFront');
+  if (card.mode === 'picture') {
+    front.innerHTML = `<div class="sb-pic">${card.picture}</div>
+      <div class="sb-word" style="margin-top:10px;">${card.word}</div>
+      <div class="sb-spelled" style="margin-top:8px;">${card.spelled}</div>`;
+  } else if (card.mode === 'missing') {
+    front.innerHTML = sbLetterRow(card, true) +
+      `<div class="sb-spelled" style="margin-top:14px;">${card.spelled}</div>`;
+  } else {
+    front.innerHTML = `<div class="sb-word">${card.word}</div>
+      <div class="sb-spelled" style="margin-top:12px;">${card.spelled}</div>`;
+  }
+
+  document.getElementById('spellingBeeTapHint').style.display = 'none';
+  renderSpellingBeeEase();
+  document.getElementById('spellingBeeJudge').style.display = 'block';
+  speak(card.word);
+}
+
+function renderSpellingBeeEase() {
+  const row = document.getElementById('spellingBeeEase');
+  const labels = document.getElementById('spellingBeeEaseLabels');
+  if (row.childElementCount) return;   // built once, reused every card
+  for (let i = 1; i <= 5; i++) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn';
+    b.style.background = i <= 2 ? 'var(--highlight)' : (i === 3 ? 'var(--accent)' : 'var(--green)');
+    if (i >= 4) b.style.color = 'var(--bg)';
+    b.textContent = i;
+    b.addEventListener('click', () => rateSpellingBee(i));
+    row.appendChild(b);
+    const s = document.createElement('span');
+    s.textContent = SpellingBee.EASE_LABELS[i - 1];
+    labels.appendChild(s);
+  }
+}
+
+function rateSpellingBee(ease) {
+  const sb = spellingBee;
+  if (!sb || !sb.revealed) return;
+  const card = sb.queue[sb.idx];
+  const data = sbLoad(sb.childId);
+  data.ease[card.word] = ease;
+  sbSave(sb.childId, data);
+  // Harder words come back sooner; the module decides how far ahead.
+  SpellingBee.reinsert(sb.queue, sb.idx, ease);
+  advanceSpellingBee();
+}
+
+function masterSpellingBee() {
+  const sb = spellingBee;
+  if (!sb || !sb.revealed) return;
+  const card = sb.queue[sb.idx];
+  const data = sbLoad(sb.childId);
+  data.mastered[card.word] = true;
+  delete data.ease[card.word];
+  sbSave(sb.childId, data);
+  // Mastered words leave rotation, including any copy already queued ahead.
+  sb.queue = sb.queue.filter((c, i) => i <= sb.idx || c.word !== card.word);
+  advanceSpellingBee();
+}
+
+function advanceSpellingBee() {
+  if (!spellingBee) return;
+  spellingBee.idx++;
+  renderSpellingBeeCard();
+}
+
+function finishSpellingBee() {
+  renderSpellingBeeModes();
+  alert('Nice spelling! 🐝');
+}
+
+function resetSpellingBee() {
+  if (!spellingBee) return;
+  if (!confirm('Clear mastered words and all easy/hard ratings for this list?')) return;
+  sbSave(spellingBee.childId, { ease: {}, mastered: {} });
+  renderSpellingBeeModes();
+}
+
+function exitSpellingBee() {
+  spellingBee = null;
+  try { window.speechSynthesis.cancel(); } catch(e) {}
   showScreen('subject');
 }
 

@@ -421,7 +421,25 @@
   .mf-judge { display:flex; gap:12px; margin-top:20px; }
   .mf-judge .btn { flex:1; padding:22px 12px; font-size:1.15rem; font-weight:700; }
 
+  /* Spelling Bee */
+  .sb-pic { font-size:6rem; line-height:1.1; text-align:center; }
+  .sb-word { font-size:3rem; font-weight:800; text-align:center; letter-spacing:2px; }
+  .sb-spelled { font-size:2.2rem; font-weight:800; text-align:center; letter-spacing:3px; color:var(--green); }
+  .sb-letters { display:flex; justify-content:center; gap:7px; flex-wrap:wrap; }
+  .sb-letter { min-width:46px; padding:10px 4px; border-radius:9px; background:var(--accent);
+    font-size:2.4rem; font-weight:800; text-align:center; line-height:1.1; text-transform:uppercase; }
+  .sb-letter.hidden { background:var(--bg); border:3px dashed var(--highlight); color:var(--highlight); }
+  .sb-letter.solved { background:var(--green); color:var(--bg); border:none; }
+  .sb-trap { text-align:center; color:var(--text-dim); font-size:0.95rem; margin-top:14px; }
+  .sb-ease { display:flex; gap:8px; margin-top:10px; }
+  .sb-ease .btn { flex:1; padding:18px 4px; font-size:1.4rem; font-weight:800; }
+  .sb-ease-labels { display:flex; gap:8px; margin-top:4px; }
+  .sb-ease-labels span { flex:1; text-align:center; font-size:0.62rem; color:var(--text-dim); line-height:1.2; }
+
   @media (max-width: 600px) {
+    .sb-letter { min-width:38px; font-size:1.9rem; }
+    .sb-word { font-size:2.4rem; }
+    .sb-ease .btn { padding:16px 2px; font-size:1.2rem; }
     .question-text { font-size: 1.3rem; }
     .btn { padding: 12px 18px; font-size: 1rem; }
     .top-bar h1 { font-size: 1rem; }
@@ -639,6 +657,44 @@
   </div>
 </div>
 
+<!-- ── Spelling Bee Screen (flash cards for the Grade 2 word list) ── -->
+<div class="screen" id="spellingBeeScreen">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+    <h2 class="section-title">🐝 Spelling Bee</h2>
+    <span class="quiz-meta" id="spellingBeeWho"></span>
+  </div>
+
+  <div id="spellingBeePicker">
+    <p class="section-sub">Pick a deck. Hardest words come first and come back soonest.</p>
+    <div id="spellingBeeModeBtns" style="display:flex;flex-direction:column;gap:10px;margin-top:12px;"></div>
+    <p class="section-sub" id="spellingBeeStats" style="margin-top:14px;"></p>
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+      <button class="btn btn-back" onclick="exitSpellingBee()">Done</button>
+      <button class="btn" id="spellingBeeResetBtn" style="background:var(--accent);" onclick="resetSpellingBee()">↺ Reset progress</button>
+    </div>
+  </div>
+
+  <div id="spellingBeePlay" style="display:none;">
+    <p class="section-sub" id="spellingBeeProgress" style="margin-top:4px;"></p>
+    <div class="question-card" style="min-height:auto;padding:30px 18px;cursor:pointer;"
+         id="spellingBeeCard" onclick="revealSpellingBee()">
+      <div id="spellingBeeFront"></div>
+      <div class="sb-trap" id="spellingBeeTrap" style="display:none;"></div>
+      <div class="mf-tap" id="spellingBeeTapHint">👆 Tap to see the word</div>
+    </div>
+
+    <div id="spellingBeeJudge" style="display:none;margin-top:18px;">
+      <button class="btn" style="width:100%;padding:18px;font-weight:700;background:var(--green);color:var(--bg);"
+              onclick="masterSpellingBee()">⭐ Too easy — mastered</button>
+      <p class="section-sub" style="margin-top:16px;text-align:center;">How easy was it?</p>
+      <div class="sb-ease" id="spellingBeeEase"></div>
+      <div class="sb-ease-labels" id="spellingBeeEaseLabels"></div>
+    </div>
+
+    <div style="margin-top:18px;"><button class="btn btn-back" onclick="exitSpellingBee()">Done</button></div>
+  </div>
+</div>
+
 <!-- ── Word Entry Screen ── -->
 <div class="screen" id="wordEntryScreen">
   <div>
@@ -756,13 +812,13 @@
 <script>
 window.APP_CONFIG = {
   variant: 'family',
-  version: '5.5',
+  version: '5.6',
   versionFile: 'version.txt',
   storagePrefix: 'homuth_',
   // Preset children (family version). colorIndex maps into CHILD_COLOR_HEX.
   children: {
     logan:     { name: 'Logan',     grade: 5, emoji: '🏒', colorIndex: 0, info: 'Grade 5', startDecile: { math: 60, english: 60, science: 55 }, scratchpad: true, gradeWords: 'grade5' },
-    cole:      { name: 'Cole',      grade: 2, emoji: '🏒', colorIndex: 1, info: 'Grade 2 · Reading & Writing', startDecile: { math: 25, english: 25 }, wordFlashcards: true, makeTenHelper: true, noScience: true, gradeWords: 'grade2', writing: true, mathFacts: true },
+    cole:      { name: 'Cole',      grade: 2, emoji: '🏒', colorIndex: 1, info: 'Grade 2 · Reading & Writing', startDecile: { math: 25, english: 25 }, wordFlashcards: true, makeTenHelper: true, noScience: true, gradeWords: 'grade2', writing: true, mathFacts: true, spellingBee: true },
     mackenzie: { name: 'Mackenzie', grade: 0, emoji: '🌟', colorIndex: 2, info: 'JK', startDecile: { math: 5, english: 5 }, gradeWords: 'jk' },
     daddy:     { name: 'Daddy',     grade: 0, emoji: '🩺', colorIndex: 3, info: 'Emergency Medicine', adult: true, subjects: ['erQuestions', 'newResearch'], startDecile: { erQuestions: 30, newResearch: 30 } }
   },
@@ -782,6 +838,7 @@ window.APP_CONFIG = {
 };
 </script>
 <script src="mathFacts.js?v=5.4"></script>
-<script src="learning-core.js?v=5.5"></script>
+<script src="spellingBee.js?v=5.6"></script>
+<script src="learning-core.js?v=5.6"></script>
 </body>
 </html>
